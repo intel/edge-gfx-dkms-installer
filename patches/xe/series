@@ -1,0 +1,23 @@
+# Patch series for the xe driver, applied during DKMS PRE_BUILD.
+#
+# Each non-empty, non-comment line is a patch filename. The applier
+# (scripts/apply-patches.sh) resolves each entry as follows:
+#
+#   1. .cache/linux-intel-quilt/patches/<line>     (online: live upstream)
+#   2. patches/xe/<line>                           (offline: same name)
+#   3. patches/xe/<line with .drm<->.patch swap>   (offline: mirror with .patch)
+#
+# Names use the upstream quilt extension (.drm) so every build that has the
+# quilt repo cloned automatically picks up the latest upstream content.
+# Offline / disconnected builds fall back to the local mirror in patches/xe/
+# (which keeps a .patch copy of each entry committed to this repo).
+#
+# Order matters. Some entries also touch i915 source paths; they apply cleanly
+# because kernel-src/ contains both drivers extracted from the same tarball.
+
+0001-drm-xe-xe_vm-bypass-vm_bind-failure-as-wa-to-enable-hw.drm
+0001-drm-xe-Upgrade-PTL-and-BMG-GuC-to-70.55.3-MTL-LNL-DG2-.drm
+0001-i915-gt-Upgrade-GuCs-accordingly-to-20260110-baselin.drm
+0001-i915-gt-GuC-for-legacy-platform.drm
+0001-i915-and-xe-gt-Update-GuC-versions-accordingly.drm
+0001-xe-guc-Bump-PTL-BMG-LNL-GuC-wanted-version-to-70.65.0.patch

@@ -41,8 +41,26 @@ pkgver="${pkgver:-${_pkgver}}"
 # DKMS typically provides $kernelver; fall back to common alternatives for manual runs.
 kernelver="${kernelver:-${KERNELVER:-$(uname -r)}}"
 
-MODULES_DIR="/lib/modules/${kernelver}/updates/dkms"
-MODULES=("i915" "kvmgt")
+# DKMS 3.x (used on Azure Linux / emt26) installs to updates/ without a dkms/ subdirectory.
+# DKMS 2.x (Debian/Ubuntu) installs to updates/dkms/.
+# Detect the actual location by looking for i915.ko* under both paths.
+_detect_modules_dir() {
+    local kver="$1"
+    local candidate
+    for candidate in \
+        "/lib/modules/${kver}/updates/dkms" \
+        "/lib/modules/${kver}/updates" \
+        "/lib/modules/${kver}/extra"; do
+        if find "${candidate}" -maxdepth 1 \( -name 'i915.ko*' -o -name 'xe.ko*' \) 2>/dev/null | grep -q .; then
+            echo "${candidate}"
+            return
+        fi
+    done
+    # Fall back to the DKMS 2.x default even if empty
+    echo "/lib/modules/${kver}/updates/dkms"
+}
+MODULES_DIR="$(_detect_modules_dir "${kernelver}")"
+MODULES=("i915" "xe")
 
 # MOK key pair location — /var/lib/dkms/ is root-owned and persists across upgrades.
 MOK_KEY="/var/lib/dkms/mok.key"
@@ -181,7 +199,7 @@ generate_mok() {
     echo "Generating RSA-2048 MOK key pair..." >&2
     local tmpdir
     tmpdir="$(mktemp -d)"
-    trap "rm -rf '${tmpdir}'" RETURN
+    trap 'rm -rf "${tmpdir}"' RETURN
     # Step 1: generate PEM key + PEM self-signed cert
     openssl req -new -x509 -newkey rsa:2048 \
         -keyout "${MOK_KEY}" \
@@ -269,9 +287,9 @@ sign_module_file() {
     name="${name%.ko*}"   # strip .ko + any compression suffix
 
     local tmpko
-    tmpko="$(mktemp /tmp/dkms-sign-${name}-XXXXXX.ko)"
+    tmpko="$(mktemp /tmp/dkms-sign-"${name}"-XXXXXX.ko)"
     # Ensure temp file is removed on exit from this function.
-    trap "rm -f '${tmpko}'" RETURN
+    trap 'rm -f "${tmpko}"' RETURN
 
     # Decompress to plain .ko in tmp
     case "${module_path}" in
@@ -346,9 +364,15 @@ else
     signed_count=0
     skipped_count=0
     for mod in "${MODULES[@]}"; do
-        module_file=$(ls "${MODULES_DIR}/${mod}.ko"* 2>/dev/null | head -1) || true
+        module_file=$(find "${MODULES_DIR}" -maxdepth 1 -name "${mod}.ko*" 2>/dev/null | head -1) || true
         if [[ -z "${module_file}" ]]; then
             echo "WARNING: ${mod}.ko not found in ${MODULES_DIR} — skipping signing." >&2
+            continue
+        fi
+        # Skip zero-byte placeholder (created when CONFIG_DRM_I915_GVT is not set).
+        if [[ ! -s "${module_file}" ]]; then
+            echo "INFO: ${mod}.ko is a zero-byte placeholder (GVT disabled) — skipping signing." >&2
+            skipped_count=$((skipped_count + 1))
             continue
         fi
         # Check if this module is already signed with our key (DKMS 3.x path).
@@ -366,4 +390,24 @@ else
     else
         echo "Module signing complete (${signed_count} signed, ${skipped_count} already signed, kernel ${kernelver})." >&2
     fi
+fi
+
+# ---------------------------------------------------------------------------
+# Final sync: copy the definitive installed modules back to the DKMS build
+# tree so that 'dkms status' does not falsely report a diff between built
+# and installed.  This covers both the recompression path and the signing
+# path, which both modify the installed .ko in-place after DKMS stores its
+# own reference copy.
+# ---------------------------------------------------------------------------
+_arch="$(uname -m)"
+_dkms_module_dir="/var/lib/dkms/${pkgname}/${pkgver}/${kernelver}/${_arch}/module"
+if [[ -d "${_dkms_module_dir}" ]]; then
+    for _mod in "${MODULES[@]}"; do
+        _installed=$(find "${MODULES_DIR}" -maxdepth 1 -name "${_mod}.ko*" 2>/dev/null | head -1) || true
+        if [[ -n "${_installed}" && -s "${_installed}" ]]; then
+            rm -f "${_dkms_module_dir}/${_mod}".ko*
+            cp -f "${_installed}" "${_dkms_module_dir}/"
+        fi
+    done
+    echo "Final sync: installed modules written back to DKMS build tree." >&2
 fi

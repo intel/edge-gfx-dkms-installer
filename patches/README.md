@@ -47,9 +47,34 @@ kernelver=$(uname -r) bash scripts/dkms-pre-build.sh
 
 ### Local fallback (offline development)
 
-If `QUILT_PATCHES_DIR` is empty (quilt fetch not run), `apply-patches.sh` falls
-back to `patches/sriov-6_18/` for the SR-IOV patches. This allows offline builds
-when the local `sriov-6_18/` directory is present.
+`apply-patches.sh` resolves every series entry quilt-first so that online
+builds automatically track upstream updates:
+
+1. `.cache/linux-intel-quilt/patches/<line>` (verbatim from upstream)
+2. `patches/i915/<line>` / `patches/xe/<line>` (offline mirror, same name)
+3. `patches/i915/<alt>` / `patches/xe/<alt>` with the `.drm`/`.patch`
+   extension swapped (offline mirror committed under a different ext)
+
+This allows offline builds when the local `i915/` / `xe/` directories are
+present. To force every build to use the local copy (e.g. while testing a
+patch tweak), delete `.cache/linux-intel-quilt/` or rename the local file so
+its content differs from upstream's; quilt-first will still pick the quilt
+version until you remove the cache.
+
+### xe patch series
+
+`patches/xe/series` is the equivalent list for the xe driver. It uses
+upstream's quilt naming (`.drm`) directly, so:
+
+- **Online**: every build pulls the current upstream copy from the quilt
+  cache — patches automatically follow upstream updates.
+- **Offline**: the resolver falls back to `patches/xe/<line>` (same name)
+  or `patches/xe/<basename>.patch` (extension swap) so local mirrored copies
+  committed as `.patch` still work without the quilt repo.
+
+The xe series is applied after the SR-IOV series. Some xe entries also touch
+i915 source paths; they apply cleanly because `kernel-src/` contains both
+drivers extracted from the same tarball.
 
 ### Top-level compat patches
 

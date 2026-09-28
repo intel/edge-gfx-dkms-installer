@@ -5,7 +5,8 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 scripts_dir="$(cd -- "${script_dir}/.." && pwd)"
 root_dir="$(cd -- "${scripts_dir}/.." && pwd)"
 
-# shellcheck source=scripts/helpers/lib-i915-vendor.sh
+# shellcheck source=SCRIPTDIR/lib-i915-vendor.sh
+# shellcheck disable=SC1091
 source "${script_dir}/lib-i915-vendor.sh"
 
 version=""

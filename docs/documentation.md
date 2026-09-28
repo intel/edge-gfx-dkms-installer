@@ -55,7 +55,10 @@ drivers.gpu.tools.edge-gfx-dkms-installer/
 ├── patches/
 │   ├── README.md                    # Patch conventions and quilt fetch details
 │   ├── series                       # Ordered list of SR-IOV patches to apply (from quilt repo)
-│   ├── sriov-6_18/                  # Local fallback: SR-IOV patches for offline development
+│   ├── i915/                        # Local fallback: i915 SR-IOV patches for offline development
+│   ├── xe/                          # xe driver patch series
+│   │   ├── series                   # Ordered list of xe patches (resolved from quilt cache, else xe/)
+│   │   └── *.patch                  # Local fallback xe patches for offline development
 │   ├── 0001-i915-6.12-build-compat-fixes.patch  # Applied only when kernelver=6.12.*
 │   ├── 0001-trace-define_trace-*.patch           # Top-level compat patches (all kernels)
 │   ├── 0002-i915-iov-sysfs-bin_attr-compat.patch
@@ -169,6 +172,19 @@ Useful for temporarily disabling a patch without modifying the quilt repo:
 …
 ```
 
+### `patches/xe/series`
+
+The ordered list of xe-driver patches to apply. Entries use the upstream
+quilt naming (`.drm`) so each build pulls the current upstream content
+automatically. Resolution per entry:
+
+1. `.cache/linux-intel-quilt/patches/<line>` (online: live upstream)
+2. `patches/xe/<line>` (offline: same name)
+3. `patches/xe/<basename>.patch` (offline: mirror committed under `.patch`)
+
+Applied immediately after the SR-IOV series. Entries may touch both xe and
+i915 source paths; both drivers live in the same `kernel-src/` tree.
+
 ---
 
 ## 3. How the Build Works (DKMS Flow)
@@ -204,8 +220,10 @@ dkms build <PACKAGE_NAME>/<PACKAGE_VERSION> -k <kver>
   │    │      └─ Outputs .cache/linux-intel-quilt/patches/ path → QUILT_PATCHES_DIR
   │    │
   │    └─ 8. scripts/apply-patches.sh <root_dir> <kernelver> <quilt_patches_dir>
-  │           ├─ Collect SR-IOV patches: read patches/series, resolve each from QUILT_PATCHES_DIR
-  │           │    (fallback: patches/sriov-6_18/ if QUILT_PATCHES_DIR is empty)
+  │           ├─ Collect SR-IOV patches: read patches/series, resolve each quilt-first
+  │           │    (QUILT_PATCHES_DIR → patches/i915/<line> → patches/i915/<alt-ext>)
+  │           ├─ Collect xe patches: read patches/xe/series, resolve each quilt-first
+  │           │    (QUILT_PATCHES_DIR → patches/xe/<line> → patches/xe/<alt-ext>)
   │           ├─ Collect patches/*.patch (local compat patches, lexical order)
   │           ├─ Filter: 6.12-only patches are skipped on 6.18, and vice versa
   │           ├─ Skip if .dkms-patches.state matches current sha256 set
@@ -362,7 +380,7 @@ Patches are applied in this order by `scripts/apply-patches.sh`:
    - `patches/series` lists the patches to apply in order  
    - Each entry is fetched from `.cache/linux-intel-quilt/patches/` (cloned from
      `https://github.com/intel/linux-intel-quilt.git` on the matching branch)  
-   - Offline fallback: if the quilt cache is absent, looks in `patches/sriov-6_18/`  
+   - Offline fallback: if the quilt cache is absent, looks in `patches/i915/`  
 2. **Local compat patches** — `patches/*.patch` applied after the SR-IOV series  
    - Applied in lexical order; `patches/series` is not used for this step
 
@@ -588,7 +606,7 @@ Environment overrides: `QUILT_REPO`, `QUILT_BRANCH`, `QUILT_FORCE_FETCH`.
 
 Applies the full patch stack to `kernel-src/`. The third argument is the path
 to the quilt repo's `patches/` directory (output of `fetch-quilt-patches.sh`).
-If omitted, falls back to `patches/sriov-6_18/` for offline use.
+If omitted, falls back to `patches/i915/` for offline use.
 
 ```bash
 ./scripts/apply-patches.sh . 6.18.19 .cache/linux-intel-quilt/patches

@@ -490,3 +490,110 @@ static inline int drm_dev_wedged_event(struct drm_device *dev, unsigned long met
 	return 0;
 }
 #endif
+
+/*
+ * Some Intel kernel trees rename struct drm_buddy/drm_buddy_block to
+ * struct gpu_buddy/gpu_buddy_block (<linux/gpu_buddy.h>), leaving only the
+ * drm_buddy_print()/drm_buddy_block_print() wrappers in <drm/drm_buddy.h>.
+ * Map the old names the vendored i915/xe snapshot uses onto the new API.
+ */
+#if defined(__has_include)
+#if __has_include(<linux/gpu_buddy.h>)
+#include <linux/gpu_buddy.h>
+#ifndef drm_buddy_block
+#define drm_buddy gpu_buddy
+#define drm_buddy_block gpu_buddy_block
+#define drm_buddy_init gpu_buddy_init
+#define drm_buddy_fini gpu_buddy_fini
+#define drm_buddy_alloc_blocks gpu_buddy_alloc_blocks
+#define drm_buddy_block_trim gpu_buddy_block_trim
+#define drm_buddy_free_list gpu_buddy_free_list
+#define drm_buddy_block_offset gpu_buddy_block_offset
+#define drm_buddy_block_size gpu_buddy_block_size
+#define DRM_BUDDY_RANGE_ALLOCATION GPU_BUDDY_RANGE_ALLOCATION
+#define DRM_BUDDY_TOPDOWN_ALLOCATION GPU_BUDDY_TOPDOWN_ALLOCATION
+#define DRM_BUDDY_CONTIGUOUS_ALLOCATION GPU_BUDDY_CONTIGUOUS_ALLOCATION
+#endif
+#endif
+#endif
+
+/*
+ * Some Intel kernel trees bump a couple of unrelated APIs ahead of the
+ * vendored i915/xe snapshot, but two builds can share the exact same
+ * kernelrelease/flavor string (e.g. "6.18-intel") while differing in which of
+ * these changes they actually carry. LINUX_VERSION_CODE / flavor-string
+ * gating can't distinguish that, so scripts/dkms-pre-build.sh probes the real
+ * installed kernel headers before this file is compiled and generates
+ * compat-detect.h with the actual API shape.
+ *
+ *  - pci_resize_resource() gained a 4th "exclude_bars" argument.
+ *  - drm_exec_for_each_locked_object() dropped its explicit index argument
+ *    in favor of an internally-scoped loop variable.
+ *  - drm_fb_helper_alloc_info() was removed in favor of drivers calling
+ *    framebuffer_alloc()/drm_fb_helper_fill_info() directly.
+ *
+ * Restore the call signatures/API the vendored source expects.
+ */
+#if __has_include("compat-detect.h")
+#include "compat-detect.h"
+#endif
+
+#ifndef COMPAT_HAVE_PCI_RESIZE_RESOURCE_4ARG
+#define COMPAT_HAVE_PCI_RESIZE_RESOURCE_4ARG 0
+#endif
+#ifndef COMPAT_HAVE_DRM_EXEC_FOR_EACH_LOCKED_OBJECT_2ARG
+#define COMPAT_HAVE_DRM_EXEC_FOR_EACH_LOCKED_OBJECT_2ARG 0
+#endif
+#ifndef COMPAT_HAVE_DRM_FB_HELPER_ALLOC_INFO
+#define COMPAT_HAVE_DRM_FB_HELPER_ALLOC_INFO 0
+#endif
+
+#if COMPAT_HAVE_PCI_RESIZE_RESOURCE_4ARG
+#include <linux/pci.h>
+#define pci_resize_resource(dev, i, size) pci_resize_resource((dev), (i), (size), 0)
+#endif
+
+#if COMPAT_HAVE_DRM_EXEC_FOR_EACH_LOCKED_OBJECT_2ARG
+#include <drm/drm_exec.h>
+#undef drm_exec_for_each_locked_object
+#define drm_exec_for_each_locked_object(exec, index, obj) \
+	for ((index) = 0; ((obj) = drm_exec_obj((exec), (index))); ++(index))
+#endif
+
+/* Some 6.18 kernel trees drop __copy_from_user_inatomic_nocache(); the plain
+ * inatomic copy is a correct, functionally-equivalent fallback (the _nocache
+ * variant only adds a cache-bypass hint for WC GGTT writes). */
+#include <linux/uaccess.h>
+#ifndef __copy_from_user_inatomic_nocache
+#define __copy_from_user_inatomic_nocache(to, from, n) \
+	__copy_from_user_inatomic((to), (from), (n))
+#endif
+
+#if !COMPAT_HAVE_DRM_FB_HELPER_ALLOC_INFO
+#include <linux/err.h>
+#include <linux/fb.h>
+#include <drm/drm_fb_helper.h>
+static inline struct fb_info *drm_fb_helper_alloc_info(struct drm_fb_helper *fb_helper)
+{
+	struct fb_info *info;
+	int ret;
+
+	info = framebuffer_alloc(0, fb_helper->dev->dev);
+	if (!info)
+		return ERR_PTR(-ENOMEM);
+
+	info->flags |= FBINFO_HIDE_SMEM_START;
+
+	ret = fb_alloc_cmap(&info->cmap, 256, 0);
+	if (ret) {
+		framebuffer_release(info);
+		return ERR_PTR(ret);
+	}
+
+	fb_helper->info = info;
+	info->skip_vt_switch = true;
+
+	return info;
+}
+#define drm_fb_helper_alloc_info drm_fb_helper_alloc_info
+#endif

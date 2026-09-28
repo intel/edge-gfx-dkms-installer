@@ -21,10 +21,12 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 # ── Parse arguments ──────────────────────────────────────────────────────────
+# shellcheck disable=SC2034 # reserved for the install/verify steps described above, not yet implemented
 DO_INSTALL=1
 OUTPUT_DIR="$(dirname "$ROOT_DIR")"
 
 for arg in "$@"; do
+    # shellcheck disable=SC2034 # DO_INSTALL is reserved for the install/verify steps described above, not yet implemented
     case "$arg" in
         --no-install)  DO_INSTALL=0 ;;
         --output-dir=*) OUTPUT_DIR="${arg#*=}" ;;

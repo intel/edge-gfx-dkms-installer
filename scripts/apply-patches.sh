@@ -10,8 +10,13 @@ fi
 KERNELVER="${2:-${kernelver:-${KERNELVER:-}}}"
 
 # Directory containing the remote quilt patch files (from fetch-quilt-patches.sh).
-# If empty, falls back to the local patches/sriov-6_18/ directory.
+# If empty, falls back to the local patches/i915/ directory.
 QUILT_PATCHES_DIR="${3:-}"
+
+# Real installed kernel headers dir, used to probe actual API shapes for
+# patches that can't be reliably scoped by kernelrelease/flavor string alone
+# (see the -intel-only gating below).
+KSRC_HDR_DIR="${kernel_source_dir:-/lib/modules/${KERNELVER}/build}"
 
 KERNEL_SRC_DIR="${ROOT_DIR}/kernel-src"
 if [[ ! -d "${KERNEL_SRC_DIR}" ]]; then
@@ -47,36 +52,79 @@ collect_patches_from_dir() {
 	fi
 }
 
-# Collect SR-IOV patches listed in a series file, resolving each entry against
-# the quilt patches directory (or local sriov-6_18/ fallback if quilt_dir is empty).
+# Resolve a single series entry. Order:
+#   1. Quilt cache, name verbatim                 (online: always-current upstream)
+#   2. Local fallback dir, name verbatim          (offline: same name as series)
+#   3. Local fallback dir, extension swapped      (offline: .drm -> .patch or vice versa)
+# This lets series files use the upstream quilt naming (typically `.drm`) so
+# every build pulls the latest upstream content when online, while still
+# allowing local mirror copies under a different extension (e.g. `.patch`)
+# for offline development.
+resolve_series_entry() {
+	local line="$1"
+	local quilt_dir="$2"
+	local local_dir="$3"
+
+	# 1. Quilt cache, verbatim.
+	if [[ -n "${quilt_dir}" && -f "${quilt_dir}/${line}" ]]; then
+		echo "${quilt_dir}/${line}"
+		return
+	fi
+
+	# 2. Local dir, verbatim.
+	if [[ -f "${local_dir}/${line}" ]]; then
+		echo "${local_dir}/${line}"
+		return
+	fi
+
+	# 3. Local dir with extension swap (offline mirror under a different ext).
+	local alt=""
+	case "${line}" in
+		*.drm)   alt="${line%.drm}.patch" ;;
+		*.patch) alt="${line%.patch}.drm" ;;
+	esac
+	if [[ -n "${alt}" && -f "${local_dir}/${alt}" ]]; then
+		echo "${local_dir}/${alt}"
+		return
+	fi
+
+	# Not found anywhere — let the later existence check surface a clear error.
+	echo "${local_dir}/${line}"
+}
+
+# Collect patches listed in a series file, resolving each entry first against
+# the quilt patches directory (if provided) and falling back to a local
+# directory. Used for both the SR-IOV/i915 series and the xe series so they
+# share the same resolution semantics.
 collect_patches_from_series() {
 	local series_file="$1"
 	local quilt_dir="${2:-}"
+	local local_dir="${3:-${PATCH_DIR}/i915}"
 
 	if [[ ! -f "${series_file}" ]]; then
-		echo "SR-IOV series file not found: ${series_file}" >&2
+		echo "series file not found: ${series_file}" >&2
 		exit 2
 	fi
 
 	while IFS= read -r line; do
 		[[ -z "${line}" ]] && continue
 		[[ "${line}" =~ ^# ]] && continue
-
-		local patch_path
-		if [[ -n "${quilt_dir}" ]]; then
-			patch_path="${quilt_dir}/${line}"
-		else
-			# Fallback: local sriov-6_18/ directory (for offline/development use).
-			patch_path="${PATCH_DIR}/sriov-6_18/${line}"
-		fi
-		patch_list+=("${patch_path}")
+		patch_list+=("$(resolve_series_entry "${line}" "${quilt_dir}" "${local_dir}")")
 	done < "${series_file}"
 }
 
 patch_list=()
 
-# SR-IOV series: driven by patches/series, patch files fetched from quilt repo.
-collect_patches_from_series "${PATCH_DIR}/series" "${QUILT_PATCHES_DIR}"
+# SR-IOV series: driven by patches/series, patch files fetched from quilt repo
+# with local patches/i915/ as offline fallback.
+collect_patches_from_series "${PATCH_DIR}/series" "${QUILT_PATCHES_DIR}" "${PATCH_DIR}/i915"
+
+# xe series: driven by patches/xe/series, patch files resolved from the quilt
+# repo first (so upstream `.drm` names work directly) with local patches/xe/
+# as offline fallback. Missing series file means no xe patches yet.
+if [[ -f "${PATCH_DIR}/xe/series" ]]; then
+	collect_patches_from_series "${PATCH_DIR}/xe/series" "${QUILT_PATCHES_DIR}" "${PATCH_DIR}/xe"
+fi
 
 # Top-level compat patches (local, lexical order; patches/series is not used here).
 while IFS= read -r -d '' p; do
@@ -103,6 +151,25 @@ if [[ -n "${KERNELVER}" ]]; then
 			continue
 		fi
 		if [[ ${wants_618} -eq 1 && ${wants_612} -eq 0 && ! "${KERNELVER}" =~ ^6\.18 ]]; then
+			continue
+		fi
+
+		# Kernel-flavor scoping: patches named "*-intel-only.patch" adapt the
+		# vendored source to API changes seen in some "-intel" vendor kernel
+		# builds. Two builds can share the exact same kernelrelease/flavor
+		# string (e.g. "6.18-intel") while differing in which changes they
+		# actually carry, so these are gated on a direct probe of the real
+		# installed kernel headers for the specific API the patch targets,
+		# rather than on the flavor string alone.
+		if [[ "${base}" == 0008-xe-intel-vsec-device-api-compat-intel-only.* ]]; then
+			intel_vsec_hdr="${KSRC_HDR_DIR}/include/linux/intel_vsec.h"
+			# Skip if we can't check, or if the header still uses the old
+			# pci_dev-based signature the vendored source already matches.
+			if [[ ! -f "${intel_vsec_hdr}" ]] || \
+			   grep -Eq 'read_telem\)\(struct pci_dev \*' "${intel_vsec_hdr}"; then
+				continue
+			fi
+		elif [[ "${base}" == *-intel-only.* && "${KERNELVER}" != *-intel* ]]; then
 			continue
 		fi
 		filtered+=("${p}")

@@ -18,7 +18,8 @@ root_dir="$(cd -- "${root_dir}/.." && pwd)"
 kernel_src_dir="${root_dir}/kernel-src"
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=scripts/helpers/lib-i915-vendor.sh
+# shellcheck source=SCRIPTDIR/lib-i915-vendor.sh
+# shellcheck disable=SC1091
 source "${script_dir}/lib-i915-vendor.sh"
 
 mkdir -p "${kernel_src_dir}"

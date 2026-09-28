@@ -8,6 +8,23 @@ This project follows a lightweight changelog format inspired by *Keep a Changelo
 
 - (no changes yet)
 
+## 1.1 - 2026-09-28
+
+### Added
+
+- `xe` DRM driver built and installed alongside `i915` as a third DKMS module, sharing the same kernel.org tarball pipeline (`07d7350`).
+- Dedicated `patches/xe/series` patch series with a quilt-first resolver (quilt cache -> local verbatim -> local `.drm`/`.patch` extension swap), shared with the existing SR-IOV series (`e87166e`).
+- Developer helper script for building the module directly against a kernel.org checkout without DKMS's root-ownership tamper check (`92ca81f`).
+- Documentation covering the new `xe` build target and quilt-first resolver (`b207714`).
+
+### Changed
+
+- `patches/sriov-6_18/` renamed to `patches/i915/` to sit alongside `patches/xe/` (`5456db5`); `doc/` renamed to `docs/` (`f94632f`).
+- Compat-shim gating for forward-ported kernel APIs (renamed `drm_buddy`, `pci_resize_resource()`, `drm_exec_for_each_locked_object()`, `intel_vsec` signatures) switched from matching `LINUX_VERSION_CODE`/the `-intel` kernelrelease suffix to probing the real installed kernel headers directly (`53d1f3f`, `f32e6b6`).
+- `kvmgt` module support removed as unnecessary for ARL SR-IOV, briefly restored as a GVT-disabled compatibility stub, then removed again once `xe` support landed; added `-Wno-error` build fixes for emt26 kernels along the way (`da85c1e`, `baf939c`, `d68ddc5`, `72663b6`, `dbf82e6`, `a082ed4`).
+- Installed modules are now synced back to the DKMS build tree after install (`0042e98`).
+- GuC firmware "wanted" version bumped from 70.58.0 to 70.65.0 for PANTHERLAKE, BATTLEMAGE and LUNARLAKE to match the shipped firmware (`a81861c`).
+
 ## 1.0 - 2026-04-24
 
 ### Added

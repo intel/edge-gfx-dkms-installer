@@ -124,9 +124,35 @@ fi
 make "${make_args[@]}" modules_prepare
 
 # Apply our patch stack and build the external module against this build tree.
-# This keeps module sources under repo_root/kernel-src and kernel build output under build_dir.
+#
+# NOTE:
+#   Do not call scripts/dkms-pre-build.sh here.
+#   That hook is designed to run inside a DKMS-installed source tree under
+#   /usr/src/<module>-<ver> and enforces root ownership as a tamper check.
+#   This helper is intended for developer builds from a user-owned git checkout.
 export kernelver="${version}"
-"${repo_root}/scripts/dkms-pre-build.sh" >/dev/null
+
+# 1) Vendor i915 sources into ${repo_root}/kernel-src for the requested version.
+"${repo_root}/scripts/helpers/update-from-kernel-org-lts.sh" "${version}" >/dev/null
+
+# 2) Fetch the SR-IOV quilt patch stack (or reuse cache) and apply patches.
+if [[ -f "${repo_root}/quilt.conf" ]]; then
+	# shellcheck disable=SC1091
+	source "${repo_root}/quilt.conf"
+fi
+_quilt_url="${QUILT_REPO:-https://github.com/intel/linux-intel-quilt.git}"
+_quilt_branch="${QUILT_BRANCH:-$(git -C "${repo_root}" symbolic-ref --short -q HEAD 2>/dev/null || echo "")}"
+if [[ -z "${_quilt_branch}" ]]; then
+	echo "ERROR: QUILT_BRANCH is not set and could not auto-detect git branch." >&2
+	echo "       Set QUILT_BRANCH in quilt.conf or as an environment variable." >&2
+	exit 2
+fi
+
+QUILT_PATCHES_DIR="$("${repo_root}/scripts/helpers/fetch-quilt-patches.sh" \
+	"${_quilt_url}" "${_quilt_branch}" "${repo_root}/.cache/linux-intel-quilt")"
+export QUILT_PATCHES_DIR
+
+"${repo_root}/scripts/apply-patches.sh" "${repo_root}" "${kernelver}" "${QUILT_PATCHES_DIR}" >/dev/null
 
 echo "Building module against kernel ${version} (build tree: ${build_dir})" >&2
 make "${make_args[@]}" "KBUILD_MODPOST_WARN=1" "M=${repo_root}/kernel-src" modules

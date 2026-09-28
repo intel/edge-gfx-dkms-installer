@@ -58,8 +58,12 @@ Applies the patch stack to `kernel-src/`.
 
 Patch selection:
 - **SR-IOV series**: reads `patches/series` for the ordered list of patches, then
-  resolves each entry from `QUILT_PATCHES_DIR` (the quilt repo clone). Falls back
-  to `patches/sriov-6_18/` if `QUILT_PATCHES_DIR` is empty (offline development).
+  resolves each entry quilt-first: (1) `QUILT_PATCHES_DIR/<line>`, (2)
+  `patches/i915/<line>`, (3) `patches/i915/<line with .drm<->.patch swap>`.
+- **xe series**: reads `patches/xe/series` with the same resolution semantics,
+  resolving against `patches/xe/` instead. Entries use upstream `.drm` names so
+  online builds automatically follow upstream quilt updates; the local mirror
+  in `patches/xe/` (committed as `.patch`) is used when offline.
 - **Local compat patches**: applies `patches/*.patch` in lexical order afterward.
 - **Series-specific filtering**: if a patch filename mentions only `6.12` or only
   `6.18`, it is applied only when `kernelver` matches that series.
