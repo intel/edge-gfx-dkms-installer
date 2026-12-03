@@ -21,3 +21,10 @@
 0001-i915-gt-GuC-for-legacy-platform.drm
 0001-i915-and-xe-gt-Update-GuC-versions-accordingly.drm
 0001-xe-guc-Bump-PTL-BMG-LNL-GuC-wanted-version-to-70.65.0.patch
+
+# Local-only (not yet in linux-intel-quilt): expose xe SR-IOV PF provisioning
+# parameters in sysfs (/sys/bus/pci/devices/<BDF>/iov/) so they can be set
+# when Secure Boot lockdown restricts debugfs. Replace this entry with the
+# quilt name once the patch lands upstream.
+# See docs/xe-sriov-sysfs-provisioning.md.
+0001-move-sriov-provisioning-params-out-of-debugfs.patch

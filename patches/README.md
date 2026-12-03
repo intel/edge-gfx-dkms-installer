@@ -76,6 +76,20 @@ The xe series is applied after the SR-IOV series. Some xe entries also touch
 i915 source paths; they apply cleanly because `kernel-src/` contains both
 drivers extracted from the same tarball.
 
+#### Local-only xe patches
+
+A patch that is not (yet) in the quilt repo can still be shipped: commit it
+to `patches/xe/` and add its file name to `patches/xe/series`. The resolver
+finds no quilt copy and uses the local one. Current local-only entries:
+
+- `0001-xe-guc-Bump-PTL-BMG-LNL-GuC-wanted-version-to-70.65.0.patch`
+- `0001-move-sriov-provisioning-params-out-of-debugfs.patch` — xe SR-IOV PF
+  provisioning in sysfs for Secure Boot; see
+  [`docs/xe-sriov-sysfs-provisioning.md`](../docs/xe-sriov-sysfs-provisioning.md)
+
+When such a patch lands in the quilt repo, switch the series entry to the
+quilt name so it is not listed twice.
+
 ### Top-level compat patches
 
 The `*.patch` files directly in `patches/` (not in a subdirectory) are local

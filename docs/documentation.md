@@ -425,6 +425,20 @@ SR-IOV patches are sourced from the quilt repo. To add a new one:
    sudo dkms build -m "$PKG" -v "$VER" -k $(uname -r)
    ```
 
+### Adding a local xe patch that is not yet in the quilt repo
+
+Use this when a fix must ship before it is merged into `linux-intel-quilt`.
+
+1. Copy the patch, unchanged, into `patches/xe/` (keep LF line endings).
+2. Add its file name to `patches/xe/series` at the desired position. The
+   resolver finds no quilt copy and uses `patches/xe/<name>`.
+3. Rebuild with DKMS (`dkms remove ... --all`, `dkms add .`, `dkms build`)
+   and check that the build log shows `Applying <name>`.
+4. When the patch lands in the quilt repo, change the series entry to the
+   quilt name.
+
+Worked example: [`xe-sriov-sysfs-provisioning.md`](xe-sriov-sysfs-provisioning.md).
+
 ### Adding a new top-level compat patch
 
 Top-level patches (in `patches/` directly, not a subdirectory) are applied

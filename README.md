@@ -60,6 +60,7 @@ sudo modinfo -F filename kvmgt
 |----------|----------|
 | [`docs/build-install-guide.md`](docs/build-install-guide.md) | Build, install, verify, uninstall, rebuild after kernel update, optional `.deb` packaging |
 | [`docs/sriov-guide.md`](docs/sriov-guide.md) | Enable SR-IOV at boot + create Virtual Functions (VFs) |
+| [`docs/xe-sriov-sysfs-provisioning.md`](docs/xe-sriov-sysfs-provisioning.md) | xe SR-IOV provisioning through sysfs for Secure Boot: apply, build, verify and use the local xe patch |
 | [`docs/build-failures.md`](docs/build-failures.md) | Build failures quick reference |
 | [`docs/documentation.md`](docs/documentation.md) | Extension guide: adding patches, new kernel series, updating snapshots, compat shims, helper scripts reference |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Security policy and vulnerability reporting process |
