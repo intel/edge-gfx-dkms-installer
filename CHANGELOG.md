@@ -6,7 +6,9 @@ This project follows a lightweight changelog format inspired by *Keep a Changelo
 
 ## Unreleased
 
-- (no changes yet)
+### Fixed
+
+- Debian 13 backports 6.18 (`linux-headers-6.18.15+deb13-amd64`) DKMS build failure `static declaration of 'drm_fb_helper_alloc_info' follows non-static declaration`. `dkms-pre-build.sh` now also searches the `source/` link and the `-common` tree that Debian's arch header Makefile includes when it probes kernel headers, and fails if a probed header is missing instead of silently enabling a compat shim. The `drm_client_event.h` shim now uses the kernel's own header when it exists. The same header search is used for the `pci_resize_resource()` and `drm_exec_for_each_locked_object()` probes.
 
 ## 1.1 - 2026-09-28
 

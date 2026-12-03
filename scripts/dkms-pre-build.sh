@@ -114,20 +114,50 @@ generate_compat_detect() {
 	local out="${KERNEL_SRC_DIR}/include/compat-detect.h"
 	mkdir -p "$(dirname "${out}")"
 
+	# Split header trees keep include/ outside ksrc: Debian's arch package
+	# Makefile does "include <common>/Makefile"; O= builds have a source/ link.
+	local hdr_roots=("${ksrc}")
+	if [[ -d "${ksrc}/source" ]]; then
+		hdr_roots+=("${ksrc}/source")
+	fi
+	local common_root
+	common_root="$(sed -n 's|^include \(/.*\)/Makefile$|\1|p' "${ksrc}/Makefile" 2>/dev/null | head -n1)"
+	if [[ -n "${common_root}" && -d "${common_root}" ]]; then
+		hdr_roots+=("${common_root}")
+	fi
+
+	# Print the path of include/<rel> in the first header root that has it.
+	# A missing header must fail the build: a silent 0 would enable a compat
+	# shim that clashes with the real kernel API.
+	find_kernel_header() {
+		local rel="$1" root
+		for root in "${hdr_roots[@]}"; do
+			if [[ -f "${root}/include/${rel}" ]]; then
+				echo "${root}/include/${rel}"
+				return 0
+			fi
+		done
+		echo "ERROR: include/${rel} not found under: ${hdr_roots[*]}" >&2
+		exit 2
+	}
+
+	local pci_h drm_exec_h fb_helper_h
+	pci_h="$(find_kernel_header linux/pci.h)" || exit 2
+	drm_exec_h="$(find_kernel_header drm/drm_exec.h)" || exit 2
+	fb_helper_h="$(find_kernel_header drm/drm_fb_helper.h)" || exit 2
+
 	local have_pci_resize_4arg=0
-	if grep -Eq 'pci_resize_resource\(struct pci_dev \*dev, int i, int size,' \
-		"${ksrc}/include/linux/pci.h" 2>/dev/null; then
+	if grep -Eq 'pci_resize_resource\(struct pci_dev \*dev, int i, int size,' "${pci_h}"; then
 		have_pci_resize_4arg=1
 	fi
 
 	local have_drm_exec_2arg=0
-	if grep -Eq '#define[[:space:]]+drm_exec_for_each_locked_object\(exec, obj\)' \
-		"${ksrc}/include/drm/drm_exec.h" 2>/dev/null; then
+	if grep -Eq '#define[[:space:]]+drm_exec_for_each_locked_object\(exec, obj\)' "${drm_exec_h}"; then
 		have_drm_exec_2arg=1
 	fi
 
 	local have_drm_fb_helper_alloc_info=0
-	if grep -q 'drm_fb_helper_alloc_info' "${ksrc}/include/drm/drm_fb_helper.h" 2>/dev/null; then
+	if grep -q 'drm_fb_helper_alloc_info' "${fb_helper_h}"; then
 		have_drm_fb_helper_alloc_info=1
 	fi
 

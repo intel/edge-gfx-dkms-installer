@@ -10,6 +10,16 @@
 #ifndef _DRM_CLIENT_EVENT_H_
 #define _DRM_CLIENT_EVENT_H_
 
+/*
+ * The drm_client_dev_suspend/resume() signature changed within 6.18.y
+ * (holds_console_lock was dropped), so defer to the kernel's own header
+ * whenever it exists instead of hard-coding one prototype.
+ */
+#if defined(__has_include_next) && __has_include_next(<drm/drm_client_event.h>)
+#undef _DRM_CLIENT_EVENT_H_
+#include_next <drm/drm_client_event.h>
+#else
+
 #include <linux/version.h>
 #include <linux/types.h>
 
@@ -41,5 +51,7 @@ static inline void drm_client_dev_resume(struct drm_device *dev, bool holds_cons
 void drm_client_dev_suspend(struct drm_device *dev, bool holds_console_lock);
 void drm_client_dev_resume(struct drm_device *dev, bool holds_console_lock);
 #endif
+
+#endif /* __has_include_next */
 
 #endif /* _DRM_CLIENT_EVENT_H_ */
