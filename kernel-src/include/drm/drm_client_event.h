@@ -42,14 +42,15 @@ void drm_client_dev_restore(struct drm_device *dev);
 
 /*
  * These helpers were introduced after v6.12; when building against older DRM
- * cores, treat them as no-ops.
+ * cores, treat them as no-ops. As of v6.18 they still take a single
+ * drm_device argument (no holds_console_lock parameter yet).
  */
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 13, 0)
-static inline void drm_client_dev_suspend(struct drm_device *dev, bool holds_console_lock) { }
-static inline void drm_client_dev_resume(struct drm_device *dev, bool holds_console_lock) { }
+static inline void drm_client_dev_suspend(struct drm_device *dev) { }
+static inline void drm_client_dev_resume(struct drm_device *dev) { }
 #else
-void drm_client_dev_suspend(struct drm_device *dev, bool holds_console_lock);
-void drm_client_dev_resume(struct drm_device *dev, bool holds_console_lock);
+void drm_client_dev_suspend(struct drm_device *dev);
+void drm_client_dev_resume(struct drm_device *dev);
 #endif
 
 #endif /* __has_include_next */

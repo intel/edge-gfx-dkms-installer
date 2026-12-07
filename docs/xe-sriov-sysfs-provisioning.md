@@ -226,6 +226,13 @@ sudo dkms install -m "$PKG" -v "$VER" -k "$(uname -r)"
 The `.deb` from section 8 installs a root-owned tree, so it does not need
 these steps.
 
+The kernel release decides which kernel.org source DKMS builds i915 and xe
+from. A release with an X.Y.Z base version, for example
+`6.18.15+deb13-amd64`, uses that version (6.18.15). A release without one,
+for example `6.18-intel`, uses `UPSTREAM_VERSION` (6.18.60). The compat
+layer lets the 6.18.60 source build against older 6.18.y headers, see
+section 11, known issue 2.
+
 Behind a proxy, add `env https_proxy=... http_proxy=...` as shown in
 [`build-install-guide.md`](build-install-guide.md#using-a-proxy-optional).
 
@@ -317,10 +324,10 @@ The `.deb` carries `patches/xe/` and `patches/xe/series`, so the target
 machine applies the patch when DKMS builds the modules there. See
 [`build-install-guide.md`](build-install-guide.md) section 8.
 
-For a Debian 13 backports 6.18 target, build the `.deb` from a tree that
-has the split-header fix (see section 11, known issue 3). On such a kernel,
-for example `6.18.15+deb13-amd64`, `dkms-pre-build.sh` uses the matching
-kernel.org source (6.18.15) automatically.
+On a Debian 13 backports 6.18 kernel, for example `6.18.15+deb13-amd64`,
+`dkms-pre-build.sh` uses the matching kernel.org source (6.18.15)
+automatically. On a kernel without an X.Y.Z base version, for example
+`6.18-intel`, it uses `UPSTREAM_VERSION` (section 5).
 
 ---
 
@@ -356,7 +363,8 @@ it, but the build log becomes misleading.
 | `ERROR: '.../build/scripts' is owned by 'user', expected 'root'` | The `/usr/src/<pkg>-<ver>/` tree is not root-owned. Use the steps in section 5. |
 | Module does not load with Secure Boot on | The DKMS MOK key is not enrolled. See section 5. |
 | Kernel oops in `do_register_framebuffer` during `xe` probe on a `6.18-intel` kernel; `iov/` missing | xe source older than the kernel. See section 11, known issue 1. |
-| `fatal error: linux/designware_i2c.h: No such file or directory` | xe source newer than the kernel headers. See section 11, known issue 2. |
+| `fatal error: linux/designware_i2c.h: No such file or directory` | The tree does not have the 6.18.60 compat fix. See section 11, known issue 2. |
+| `too few arguments to function 'drm_client_dev_suspend'; expected 2, have 1` (also `drm_client_dev_resume`) | The tree does not have the 6.18.60 compat fix. See section 11, known issue 2. |
 | `static declaration of 'drm_fb_helper_alloc_info' follows non-static declaration` on Debian 13 | The tree does not have the split-header compat fix. See section 11, known issue 3. |
 
 ### Test the patch stack without DKMS or root
@@ -369,37 +377,26 @@ the root-ownership check used by DKMS. See
 
 ## 11. Test results and known issues
 
-Tested on 2026-12-03 on a Panther Lake board (`8086:b08f`), Ubuntu 26.04.1
-userspace, `xe.max_vfs=7`, GuC 70.72.1, `linux-intel-quilt` branch
-`6.18/linux`, with two kernels:
+Tested on 2026-12-07 on a Panther Lake board (`8086:b08f`) with Ubuntu
+26.04.1 userspace, `xe.max_vfs=7`, GuC 70.72.1 and `linux-intel-quilt`
+branch `6.18/linux`. This tree (`UPSTREAM_VERSION` 6.18.60) was installed
+with DKMS and booted on two kernels:
 
-| Kernel | xe source version | Result |
-|--------|-------------------|--------|
+| Kernel | xe/i915 source version | Result |
+|--------|------------------------|--------|
 | Debian 13 backports `6.18.15+deb13-amd64` (`6.18.15-1~bpo13+1`) | 6.18.15 (picked automatically from the kernel release) | Builds, installs, boots with no oops; display works; all checks below pass |
-| Intel kernel `6.18-intel` (6.18.50 based) | 6.18.19 (`UPSTREAM_VERSION`) | Patch works and all checks below pass, but the display oopses at boot, see known issue 1 |
+| Intel kernel `6.18-intel` (6.18.50 based) | 6.18.60 (`UPSTREAM_VERSION`) | Builds, installs, boots with no oops on two boots; display works; all checks below pass |
 
-The Debian 13 build was also checked without this patch and without the
-compat fix:
-
-| Tree | Result on `6.18.15+deb13-amd64` |
-|------|---------------------------------|
-| `main` (`2632fa1`), with or without this patch | Build fails, see known issue 3 |
-| `main` + compat fix | Builds; vermagic `6.18.15+deb13-amd64` |
-| `main` + compat fix + this patch | Builds; patch applies; `xe_sriov_pf_sysfs_init` in `xe.ko`; strict modpost against Debian `Module.symvers` passes |
-
-The compat fix was also built against the `6.18-intel` headers: same
-`COMPAT_HAVE_*` values and same build result as `main` without it.
+`6.18-intel` with `UPSTREAM_VERSION` set to 6.18.50 also builds.
 
 On Debian 13 the kernel logs `firmware: failed to load
 i915/xe3lpd_dmc.bin (-2)` and the same for `xe/ptl_huc.bin`. These lines
 are harmless: Debian logs each failed name it tries, and the next lines show
 the compressed files loading (DMC v2.36, HuC 10.3.3).
 
-Checks run on both kernels:
-
 | Check | Result |
 |-------|--------|
-| Patch stack applies (no fuzz or rejects for this patch) | Pass |
+| Patch stack applies (73 patches, no fuzz or rejects for this patch) | Pass |
 | `i915`, `xe` build with DKMS, no new warnings | Pass |
 | `iov/pf`, `iov/vf1`..`vf7`, `gt0` and `gt1` directories created | Pass |
 | `ggtt_*` only on `gt0`, no `lmem_*` (integrated GPU) | Pass |
@@ -407,18 +404,20 @@ Checks run on both kernels:
 | Hex input, non-root write (`EACCES`), u32 overflow (`EOVERFLOW`), bad input (`EINVAL`) | Pass |
 | Provision 2 VFs only through sysfs, enable with `sriov_numvfs`, VFs appear | Pass |
 | With `lockdown=integrity`: debugfs blocked (`Operation not permitted`), sysfs write works | Pass |
+| Suspend/resume of all devices (`pm_test=devices`, s2idle; three cycles on `6.18-intel`, one on Debian 13), sysfs works after resume | Pass |
 | `sched_priority` write | Rejected by GuC (`ENOKEY`) through sysfs and debugfs alike |
 
 ### Known issue 1: display oops when the xe source is older than the kernel
 
-With xe built from 6.18.19 on the 6.18.50-based `6.18-intel` kernel, the
-first boot hit `BUG: kernel NULL pointer dereference` in
+On 2026-12-03, with xe built from 6.18.19 on the 6.18.50-based `6.18-intel`
+kernel, the first boot hit `BUG: kernel NULL pointer dereference` in
 `do_register_framebuffer()`, called from `intel_fbdev_setup()` →
 `xe_display_register()`. The board panicked a few minutes later and
-rebooted. With xe built from 6.18.50 on the same kernel the display came up
-with no oops. `xe_display_register()` runs before `xe_sriov_init_late()`, the
-only caller of the code this patch adds, so the crash is not caused by this
-patch.
+rebooted. With xe built from 6.18.50 or 6.18.60 on the same kernel the
+display came up with no oops. `xe_display_register()` runs before
+`xe_sriov_init_late()`, the only caller of the code this patch adds, so the
+crash is not caused by this patch. Do not set `UPSTREAM_VERSION` below the
+kernel's base version.
 
 To test only the SR-IOV part on such a build, skip xe display probing:
 
@@ -428,32 +427,51 @@ sudo reboot
 # Remove the file after the test to get the display back.
 ```
 
-### Known issue 2: xe source newer than the kernel headers does not build
+### Known issue 2: 6.18.60 source on older 6.18.y kernel headers (fixed)
 
-A kernel name without an X.Y.Z part, such as `6.18-intel`, makes
-`dkms-pre-build.sh` use `UPSTREAM_VERSION`. If that version is newer than
-the kernel, the build can fail. For example, xe from 6.18.60 includes
-`<linux/designware_i2c.h>` in `drivers/gpu/drm/xe/xe_i2c.c`, which the
-6.18.50-based `6.18-intel` headers do not have. Find the kernel's base
-version with
-`grep -E '^(PATCHLEVEL|SUBLEVEL) =' /lib/modules/$(uname -r)/build/Makefile`
-and build from the matching version.
+A kernel release without an X.Y.Z base version, such as `6.18-intel`, makes
+`dkms-pre-build.sh` use `UPSTREAM_VERSION` (6.18.60). Without the compat
+fix, the 6.18.60 source does not build against the 6.18.50-based
+`6.18-intel` headers:
 
-### Known issue 3: `main` did not build on Debian 13 split headers (fixed)
+```
+drivers/gpu/drm/xe/xe_i2c.c:28:10: fatal error: linux/designware_i2c.h: No such file or directory
+drivers/gpu/drm/i915/i915_driver.c:1049:9: error: too few arguments to function 'drm_client_dev_suspend'; expected 2, have 1
+```
+
+The compat fix handles both:
+
+- `drm_client_dev_suspend()` and `drm_client_dev_resume()` lost their
+  `holds_console_lock` argument between 6.18.50 and 6.18.60.
+  `dkms-pre-build.sh` checks the kernel's `drm/drm_client_event.h`, and on a
+  kernel that still takes the argument `config.h` accepts both call forms.
+  A one-argument call passes `false`, which is what every i915/xe caller
+  passed before the argument was dropped.
+- `include/linux/designware_i2c.h` holds only DesignWare I2C register
+  definitions. It is extracted from the same kernel.org tarball as the
+  vendored source.
+
+If a future baseline needs another API the kernel does not have, set
+`UPSTREAM_VERSION` to the kernel's base version as a workaround:
+
+```bash
+grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' /lib/modules/$(uname -r)/build/Makefile
+# VERSION = 6, PATCHLEVEL = 18, SUBLEVEL = 50  ->  6.18.50
+echo 6.18.50 > UPSTREAM_VERSION    # in the checkout, before dkms add
+```
+
+### Known issue 3: Debian 13 split kernel headers (fixed)
 
 Debian ships the kernel headers in two directories:
-`linux-headers-<ver>-amd64` and `linux-headers-<ver>-common`. The
-`dkms-pre-build.sh` in `main` (`2632fa1`) looks for its probed headers only
-in the `-amd64` directory, does not find them, and sets every
-`COMPAT_HAVE_*` to 0. The compat shim in `kernel-src/include/config.h` then
-clashes with the real function:
+`linux-headers-<ver>-amd64` and `linux-headers-<ver>-common`. Older trees
+looked for the probed header only in the `-amd64` directory, did not find
+it, and set `COMPAT_HAVE_DRM_FB_HELPER_ALLOC_INFO` to 0. The compat shim in
+`kernel-src/include/config.h` then clashed with the real function:
 
 ```
 include/config.h:576:31: error: static declaration of 'drm_fb_helper_alloc_info' follows non-static declaration
 ```
 
-The same error happens without this patch. It is fixed by the commit
-"compat: fix Debian 13 6.18 DKMS build (split kernel headers)", which comes
-before this patch in the series. If a probed header is missing,
-`dkms-pre-build.sh` now stops with
-`ERROR: include/<header> not found under: ...` instead of guessing.
+`dkms-pre-build.sh` now also searches the `source/` link and the `-common`
+directory, and stops with `ERROR: include/drm/drm_fb_helper.h not found
+under: ...` if the header is missing instead of guessing.

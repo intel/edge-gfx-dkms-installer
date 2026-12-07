@@ -121,6 +121,14 @@ else
 	make "${make_args[@]}" defconfig
 fi
 
+# i915/xe reference Kconfig-generated macros (e.g. CONFIG_DRM_XE_FORCE_PROBE)
+# that only exist in autoconf.h when their Kconfig entry is enabled; force
+# them on regardless of which .config was picked above, then re-resolve
+# dependencies.
+"${src_dir}/scripts/config" --file "${build_dir}/.config" \
+	-m CONFIG_DRM_I915 -m CONFIG_DRM_XE
+make "${make_args[@]}" olddefconfig
+
 make "${make_args[@]}" modules_prepare
 
 # Apply our patch stack and build the external module against this build tree.

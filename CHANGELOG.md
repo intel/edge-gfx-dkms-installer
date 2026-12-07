@@ -10,10 +10,18 @@ This project follows a lightweight changelog format inspired by *Keep a Changelo
 
 - Local xe patch `patches/xe/0001-move-sriov-provisioning-params-out-of-debugfs.patch` (not yet in `linux-intel-quilt`): exposes the xe SR-IOV PF provisioning parameters under `/sys/bus/pci/devices/<BDF>/iov/` so VFs can be provisioned when Secure Boot lockdown blocks writable debugfs. Listed at the end of `patches/xe/series`; see `docs/xe-sriov-sysfs-provisioning.md`.
 
+### Changed
+
+- `UPSTREAM_VERSION` bumped from 6.18.19 to 6.18.60. Kernels whose release string has an X.Y.Z base version (for example `6.18.15+deb13-amd64`) still build i915/xe from that version; kernels without one (for example `6.18-intel`) build from `UPSTREAM_VERSION`.
+- Removed the `pci_resize_resource()` and `drm_exec_for_each_locked_object()` compat facades and their kernel header probes; the vendored source and the supported kernels use the native forms.
+- Removed the obsolete `patches/0008-xe-intel-vsec-device-api-compat-intel-only.patch` and its gating code in `scripts/apply-patches.sh`.
+- `debian/control`: accept `dkms (<< 3.0.3-4~)` as the provider of `dh_dkms`, so `dpkg-checkbuilddeps` passes with the older dkms that ships `dh_dkms` itself.
+- `scripts/helpers/update-from-kernel-org-lts.sh` now vendors xe alongside i915, and `scripts/helpers/build-against-kernel-org.sh` force-enables `CONFIG_DRM_I915` and `CONFIG_DRM_XE` before `modules_prepare`.
+
 ### Fixed
 
-- Debian 13 backports 6.18 (`linux-headers-6.18.15+deb13-amd64`) DKMS build failure `static declaration of 'drm_fb_helper_alloc_info' follows non-static declaration`. `dkms-pre-build.sh` now also searches the `source/` link and the `-common` tree that Debian's arch header Makefile includes when it probes kernel headers, and fails if a probed header is missing instead of silently enabling a compat shim. The `drm_client_event.h` shim now uses the kernel's own header when it exists. The same header search is used for the `pci_resize_resource()` and `drm_exec_for_each_locked_object()` probes.
-
+- Debian 13 backports 6.18 (`linux-headers-6.18.15+deb13-amd64`) DKMS build failure `static declaration of 'drm_fb_helper_alloc_info' follows non-static declaration`. `dkms-pre-build.sh` now also searches the `source/` link and the `-common` tree that Debian's arch header Makefile includes when it probes kernel headers, and fails if the header is missing instead of silently enabling a compat shim. The `drm_client_event.h` shim now uses the kernel's own header when it exists.
+- The 6.18.60 baseline now builds and runs on kernels whose headers are an older 6.18.y, for example the 6.18.50-based `6.18-intel`. On kernels whose `drm_client_dev_suspend()`/`drm_client_dev_resume()` still take `holds_console_lock`, both the one- and two-argument call forms are accepted (a one-argument call passes `false`), and `include/linux/designware_i2c.h` is extracted from the kernel.org tarball together with the vendored source.
 ## 1.1 - 2026-09-28
 
 ### Added

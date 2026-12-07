@@ -13,11 +13,6 @@ KERNELVER="${2:-${kernelver:-${KERNELVER:-}}}"
 # If empty, falls back to the local patches/i915/ directory.
 QUILT_PATCHES_DIR="${3:-}"
 
-# Real installed kernel headers dir, used to probe actual API shapes for
-# patches that can't be reliably scoped by kernelrelease/flavor string alone
-# (see the -intel-only gating below).
-KSRC_HDR_DIR="${kernel_source_dir:-/lib/modules/${KERNELVER}/build}"
-
 KERNEL_SRC_DIR="${ROOT_DIR}/kernel-src"
 if [[ ! -d "${KERNEL_SRC_DIR}" ]]; then
 	echo "kernel source dir not found: ${KERNEL_SRC_DIR}" >&2
@@ -156,20 +151,8 @@ if [[ -n "${KERNELVER}" ]]; then
 
 		# Kernel-flavor scoping: patches named "*-intel-only.patch" adapt the
 		# vendored source to API changes seen in some "-intel" vendor kernel
-		# builds. Two builds can share the exact same kernelrelease/flavor
-		# string (e.g. "6.18-intel") while differing in which changes they
-		# actually carry, so these are gated on a direct probe of the real
-		# installed kernel headers for the specific API the patch targets,
-		# rather than on the flavor string alone.
-		if [[ "${base}" == 0008-xe-intel-vsec-device-api-compat-intel-only.* ]]; then
-			intel_vsec_hdr="${KSRC_HDR_DIR}/include/linux/intel_vsec.h"
-			# Skip if we can't check, or if the header still uses the old
-			# pci_dev-based signature the vendored source already matches.
-			if [[ ! -f "${intel_vsec_hdr}" ]] || \
-			   grep -Eq 'read_telem\)\(struct pci_dev \*' "${intel_vsec_hdr}"; then
-				continue
-			fi
-		elif [[ "${base}" == *-intel-only.* && "${KERNELVER}" != *-intel* ]]; then
+		# builds, so skip them when not building for an "-intel" flavor.
+		if [[ "${base}" == *-intel-only.* && "${KERNELVER}" != *-intel* ]]; then
 			continue
 		fi
 		filtered+=("${p}")

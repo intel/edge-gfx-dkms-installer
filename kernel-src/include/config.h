@@ -526,11 +526,10 @@ static inline int drm_dev_wedged_event(struct drm_device *dev, unsigned long met
  * installed kernel headers before this file is compiled and generates
  * compat-detect.h with the actual API shape.
  *
- *  - pci_resize_resource() gained a 4th "exclude_bars" argument.
- *  - drm_exec_for_each_locked_object() dropped its explicit index argument
- *    in favor of an internally-scoped loop variable.
  *  - drm_fb_helper_alloc_info() was removed in favor of drivers calling
  *    framebuffer_alloc()/drm_fb_helper_fill_info() directly.
+ *  - drm_client_dev_suspend()/resume() dropped their holds_console_lock
+ *    argument.
  *
  * Restore the call signatures/API the vendored source expects.
  */
@@ -538,26 +537,39 @@ static inline int drm_dev_wedged_event(struct drm_device *dev, unsigned long met
 #include "compat-detect.h"
 #endif
 
-#ifndef COMPAT_HAVE_PCI_RESIZE_RESOURCE_4ARG
-#define COMPAT_HAVE_PCI_RESIZE_RESOURCE_4ARG 0
-#endif
-#ifndef COMPAT_HAVE_DRM_EXEC_FOR_EACH_LOCKED_OBJECT_2ARG
-#define COMPAT_HAVE_DRM_EXEC_FOR_EACH_LOCKED_OBJECT_2ARG 0
-#endif
 #ifndef COMPAT_HAVE_DRM_FB_HELPER_ALLOC_INFO
 #define COMPAT_HAVE_DRM_FB_HELPER_ALLOC_INFO 0
 #endif
-
-#if COMPAT_HAVE_PCI_RESIZE_RESOURCE_4ARG
-#include <linux/pci.h>
-#define pci_resize_resource(dev, i, size) pci_resize_resource((dev), (i), (size), 0)
+#ifndef COMPAT_HAVE_DRM_CLIENT_HOLDS_CONSOLE_LOCK
+#define COMPAT_HAVE_DRM_CLIENT_HOLDS_CONSOLE_LOCK 0
 #endif
 
-#if COMPAT_HAVE_DRM_EXEC_FOR_EACH_LOCKED_OBJECT_2ARG
-#include <drm/drm_exec.h>
-#undef drm_exec_for_each_locked_object
-#define drm_exec_for_each_locked_object(exec, index, obj) \
-	for ((index) = 0; ((obj) = drm_exec_obj((exec), (index))); ++(index))
+/*
+ * drm_client_dev_suspend()/resume() lost their holds_console_lock argument
+ * within 6.18.y (between 6.18.50 and 6.18.60). On kernels that still take it,
+ * accept both call forms so vendored source from either side builds: a
+ * one-argument call passes false, which is what every i915/xe caller passed
+ * before the argument was dropped.
+ */
+#if COMPAT_HAVE_DRM_CLIENT_HOLDS_CONSOLE_LOCK
+#include <drm/drm_client_event.h>
+static inline void __compat_drm_client_dev_suspend(struct drm_device *dev)
+{
+	drm_client_dev_suspend(dev, false);
+}
+
+static inline void __compat_drm_client_dev_resume(struct drm_device *dev)
+{
+	drm_client_dev_resume(dev, false);
+}
+
+#define __COMPAT_DRM_CLIENT_PICK(_1, _2, name, ...) name
+#define drm_client_dev_suspend(...) \
+	__COMPAT_DRM_CLIENT_PICK(__VA_ARGS__, drm_client_dev_suspend, \
+				 __compat_drm_client_dev_suspend, )(__VA_ARGS__)
+#define drm_client_dev_resume(...) \
+	__COMPAT_DRM_CLIENT_PICK(__VA_ARGS__, drm_client_dev_resume, \
+				 __compat_drm_client_dev_resume, )(__VA_ARGS__)
 #endif
 
 /* Some 6.18 kernel trees drop __copy_from_user_inatomic_nocache(); the plain

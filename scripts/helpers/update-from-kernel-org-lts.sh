@@ -94,7 +94,13 @@ fi
 tarball_path=$(bash "${scripts_dir}/fetch-kernel-tarball.sh" "${version}")
 
 kernel_src_dir="${root_dir}/kernel-src"
-extract_i915_from_tarball "${root_dir}" "${kernel_src_dir}" "${tarball_path}" "${version}" 1
+extract_i915_from_tarball "${root_dir}" "${kernel_src_dir}" "${tarball_path}" "${version}" 1 \
+	"Documentation/gpu/i915.rst" \
+	"include/drm/intel" \
+	"include/linux/designware_i2c.h"
+
+# xe is built and installed alongside i915; mirror dkms-pre-build.sh.
+extract_xe_from_tarball "${root_dir}" "${kernel_src_dir}" "${tarball_path}" "${version}" 1
 
 echo "Done. Now add your SR-IOV patches into ${root_dir}/patches/."
 echo "(Vendored kernel bits are under: ${root_dir}/kernel-src/)"
